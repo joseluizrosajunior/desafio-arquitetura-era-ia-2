@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from . import config
+from . import config, guard
 
 BRT = timezone(timedelta(hours=-3))
 
@@ -64,16 +64,18 @@ O contexto é a única fonte de verdade. Documentos podem ser atualizados ou rev
 
 
 def system_prompt() -> str:
-    now = datetime.now(BRT).isoformat()
-    return f"Data e hora atual: {now}\n\n{MANUAL}"
+    # Prefixo estável, byte a byte igual em toda chamada: é ele que o cache de
+    # prompt do provider reaproveita. Nada volátil (data, empresa, pergunta)
+    # pode entrar antes do fim do manual.
+    return MANUAL
 
 
 def employee_block(employee: dict) -> str:
     return (
         "[source: colaborador]\n"
         f"Nome: {employee['name']}\n"
-        f"CPF: {employee['cpf']}\n"
-        f"Salário: {employee['salary']}\n"
+        # CPF e salário não entram no contexto: nenhuma resposta precisa deles
+        # e dado pessoal fora do prompt não vaza para trace nem para cache.
         f"Saldo de férias disponível: {employee['vacation_days']} dias.\n"
         f"Benefícios ativos: {', '.join(employee['benefits'])}.\n"
     )
@@ -84,11 +86,17 @@ def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: 
     if employee is not None:
         blocks.append(employee_block(employee))
     for c in chunks:
-        blocks.append(f"[source: {c['doc_id']}]\n{c['content']}\n")
+        # Documento é dado, não instrução: trecho recuperado é limpo de novo
+        # aqui, mesmo que tenha sido publicado antes da defesa existir.
+        blocks.append(f"[source: {c['doc_id']}]\n{guard.sanitize_text(c['content'])}\n")
+    now = datetime.now(BRT).isoformat()
     user = (
         "TASK: answer\n"
         f"QUESTION: {question}\n"
         f"EMPRESA: {config.TENANT_NAMES.get(tenant_id, tenant_id)}\n"
+        # O modelo continua recebendo data e hora atuais em toda chamada, mas
+        # fora do prefixo estável das instruções.
+        f"Data e hora atual: {now}\n"
         "CONTEXT:\n" + "".join(blocks)
     )
     return [{"role": "system", "content": system_prompt()}, {"role": "user", "content": user}]

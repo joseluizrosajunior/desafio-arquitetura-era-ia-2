@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 CREATE TABLE IF NOT EXISTS answer_cache (
     cache_key  TEXT PRIMARY KEY,
+    tenant_id  TEXT,
     question   TEXT NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -37,11 +38,22 @@ CREATE TABLE IF NOT EXISTS answer_cache (
 
 CREATE TABLE IF NOT EXISTS semantic_cache (
     id         BIGSERIAL PRIMARY KEY,
+    tenant_id  TEXT,
     question   TEXT NOT NULL,
     embedding  VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+"""
+
+# Volumes criados antes da correção não ganham coluna nova pelo CREATE TABLE
+# IF NOT EXISTS; a migração abaixo é idempotente. Linhas antigas ficam com
+# tenant_id NULL e nunca casam com a busca por empresa.
+MIGRATIONS = """
+ALTER TABLE answer_cache ADD COLUMN IF NOT EXISTS tenant_id TEXT;
+ALTER TABLE semantic_cache ADD COLUMN IF NOT EXISTS tenant_id TEXT;
+CREATE INDEX IF NOT EXISTS answer_cache_tenant_idx ON answer_cache (tenant_id);
+CREATE INDEX IF NOT EXISTS semantic_cache_tenant_idx ON semantic_cache (tenant_id);
 """
 
 
@@ -54,6 +66,7 @@ def init(retries: int = 30) -> None:
         try:
             with connect() as conn:
                 conn.execute(SCHEMA)
+                conn.execute(MIGRATIONS)
             return
         except psycopg.OperationalError:
             if attempt == retries - 1:
@@ -63,3 +76,4 @@ def init(retries: int = 30) -> None:
 
 def vector_literal(values: list[float]) -> str:
     return "[" + ",".join(f"{v:.6f}" for v in values) + "]"
+

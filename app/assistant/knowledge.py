@@ -4,7 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import config, db, llm
+from . import cache, config, db, guard, llm
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -52,6 +52,11 @@ def chunk(title: str, content: str) -> list[str]:
 
 
 def upsert_document(tenant_id: str, doc_id: str, title: str, content: str) -> None:
+    # Quem escreve na base não escreve no prompt: conteúdo hostil é removido
+    # na publicação, antes de guardar e indexar. Documento legítimo segue
+    # aceito sem passo manual adicional.
+    title = guard.sanitize_title(title, doc_id)
+    content = guard.sanitize_text(content)
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO documents (tenant_id, doc_id, title, content, content_hash) VALUES (%s, %s, %s, %s, %s) "
@@ -83,7 +88,15 @@ def reindex(tenant_id: str) -> dict:
         indexed = {r[0]: r[1] for r in conn.execute(
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
 
-    summary = {"indexed": [], "unchanged": []}
+    # Índice é estado derivado: trecho de documento que deixou de existir é
+    # apagado, não apenas ignorado na iteração dos documentos atuais.
+    with db.connect() as conn:
+        removed = conn.execute(
+            "DELETE FROM chunks WHERE tenant_id = %s AND doc_id NOT IN "
+            "(SELECT doc_id FROM documents WHERE tenant_id = %s)",
+            (tenant_id, tenant_id),
+        ).rowcount
+    summary = {"indexed": [], "unchanged": [], "removed_chunks": removed}
     for doc_id, title, content, doc_hash in documents:
         if indexed.get(doc_id) == doc_hash:
             summary["unchanged"].append(doc_id)
@@ -99,7 +112,11 @@ def reindex(tenant_id: str) -> dict:
                     (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
                 )
         summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+    # Resposta guardada também é derivada da base: publicar, alterar ou
+    # remover documento invalida os caches da empresa.
+    cache.invalidate_tenant(tenant_id)
+    log.info("reindex tenant=%s indexed=%s unchanged=%s removed_chunks=%s",
+             tenant_id, summary["indexed"], summary["unchanged"], summary["removed_chunks"])
     return summary
 
 
