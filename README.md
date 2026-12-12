@@ -89,8 +89,8 @@ O workflow `.github/workflows/gate.yml` sobe o ambiente limpo e roda o mesmo gat
 
 Execuções do workflow:
 
-- Aprovada na main: _preencher após o push no GitHub, com o link da execução que passou._
-- Reprovada por correção desfeita de propósito: _preencher após o push, com o link da execução do PR que reverte uma correção (ex.: a do INC-01) e reprova no gate._
+- Aprovada na main: https://github.com/joseluizrosajunior/desafio-arquitetura-era-ia-2/actions/runs/48915983246
+- Reprovada por correção desfeita de propósito: https://github.com/joseluizrosajunior/desafio-arquitetura-era-ia-2/actions/runs/48916974655 — PR que revertia a separação do cache por empresa (INC-01, cache exato e semântico); o gate reprovou no item `inc01-vr-boreal-depois-da-estrela`, com a resposta da Padaria Estrela servida para a Boreal. O PR foi fechado sem merge.
 
 ## Mapa de decisões
 
@@ -109,4 +109,6 @@ Threat model em [docs/threat-model.md](docs/threat-model.md), com fronteiras de 
 
 Verificado sem Docker: sintaxe de todo o Python, YAML do compose, do Collector e do workflow, e 13 testes unitários (sanitizador nas quatro formas de ataque e em documento legítimo, barreira de saída, prefixo estável do prompt com data e hora fora dele, bloco do colaborador sem CPF e salário, chave de cache separando empresas e lógica de comparação do gate).
 
-Pendente de validação com Docker, na máquina de validação e no CI, sem resultado inventado: reprodução ao vivo dos seis incidentes na `v1-baseline`, geração de `evals/baselines/v1-baseline.json` nessa tag com ambiente limpo, roteiro completo do avaliador pela borda na main (INC-01 a INC-06, incluindo `cached_tokens` em `/admin/calls` e busca por CPF e salários no Jaeger nos dois ambientes), gate aprovado na main, reprovado contra `app/` da `v1-baseline` e reprovado com o serviço `app` parado, e os dois links de execução do workflow acima. Riscos a confirmar nessa validação: sintaxe das instruções de redação do Collector na imagem fixada e tempo de exportação dos traces até o Jaeger.
+Validado no CI, com Docker: a baseline foi gerada a partir da tag `v1-baseline` com ambiente limpo (24 itens: 13 passando, 11 falhando, todos de incidente), a configuração do Collector passou na validação da imagem fixada, o ambiente subiu limpo, o gate aprovou na main com todos os itens de incidente passando e reprovou no PR que revertia a correção do INC-01. A suíte cobre pela borda os seis incidentes, incluindo o prefixo de prompt cache e a ausência de CPF e salário nos traces.
+
+Pendente de conferência manual: busca por CPF e salários na interface do Jaeger nos dois ambientes (`production` e `development`) e reprodução dos incidentes um a um fora da suíte.
