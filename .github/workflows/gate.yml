@@ -1,0 +1,37 @@
+name: gate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar a configuração do Collector
+        run: |
+          docker run --rm \
+            -v "$PWD/otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro" \
+            otel/opentelemetry-collector-contrib:0.128.0 \
+            validate --config=/etc/otelcol/config.yaml
+
+      - name: Subir o ambiente limpo
+        run: |
+          cp .env.example .env
+          docker compose down -v
+          docker compose up -d --build --wait
+          curl -fsS localhost:8000/health
+
+      - name: Rodar o gate pareado
+        run: python3 evals/gate.py
+
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs --tail=200
+
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down -v
