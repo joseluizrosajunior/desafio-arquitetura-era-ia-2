@@ -18,14 +18,14 @@ def normalize(question: str) -> str:
 
 
 def exact_key(tenant_id: str, question: str) -> str:
-    return hashlib.sha256(f"{tenant_id}\n{normalize(question)}".encode()).hexdigest()
+    return hashlib.sha256(normalize(question).encode()).hexdigest()
 
 
 def get_exact(tenant_id: str, question: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT response FROM answer_cache WHERE cache_key = %s AND tenant_id = %s",
-            (exact_key(tenant_id, question), tenant_id),
+            "SELECT response FROM answer_cache WHERE cache_key = %s",
+            (exact_key(tenant_id, question),),
         ).fetchone()
     return row[0] if row else None
 
